@@ -1,0 +1,198 @@
+Enter password: ****
+Welcome to the MySQL monitor.  Commands end with ; or \g.
+Your MySQL connection id is 56
+Server version: 8.0.46 MySQL Community Server - GPL
+
+Copyright (c) 2000, 2026, Oracle and/or its affiliates.
+
+Oracle is a registered trademark of Oracle Corporation and/or its
+affiliates. Other names may be trademarks of their respective
+owners.
+
+Type 'help;' or '\h' for help. Type '\c' to clear the current input statement.
+
+mysql> -- ============================================================================
+mysql> -- LAB : Transactions, Concurrence (Verrouillage) et Sécurité SQL (PostgreSQL)
+mysql> -- ============================================================================
+mysql>
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- 1. TRANSACTIONS DE BASE (BEGIN, COMMIT, ROLLBACK)
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- Exemple : Virement bancaire (Atomicité : tout réussit ou rien ne change)
+mysql> BEGIN;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql> UPDATE comptes SET solde = solde - 100 WHERE id_compte = 1;
+ERROR 1046 (3D000): No database selected
+mysql> UPDATE comptes SET solde = solde + 100 WHERE id_compte = 2;
+ERROR 1046 (3D000): No database selected
+mysql>
+mysql> -- Valider définitivement les modifications
+mysql> COMMIT;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql> -- En cas d'erreur, utiliser : ROLLBACK;
+mysql>
+mysql>
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- 2. VÉRIFICATION PRÉALABLE ET GESTION D'ERREUR
+mysql> -- ----------------------------------------------------------------------------
+mysql> BEGIN;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql> DO $$
+    -> DECLARE
+    ->     v_count INT;
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'DECLARE
+    v_count INT' at line 2
+mysql> BEGIN
+    ->     SELECT COUNT(*) INTO v_count FROM clients WHERE id = 1;
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'SELECT COUNT(*) INTO v_count FROM clients WHERE id = 1' at line 2
+mysql>
+mysql>     IF v_count = 0 THEN
+    ->         RAISE EXCEPTION 'Client introuvable : transaction annulée.';
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'IF v_count = 0 THEN
+        RAISE EXCEPTION 'Client introuvable : transaction an' at line 1
+mysql>     END IF;
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'END IF' at line 1
+mysql>
+mysql>     INSERT INTO commandes (id_client, date_commande) VALUES (1, NOW());
+ERROR 1046 (3D000): No database selected
+mysql>     UPDATE clients SET dernier_achat = NOW() WHERE id = 1;
+ERROR 1046 (3D000): No database selected
+mysql> END $$;
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'END $$' at line 1
+mysql>
+mysql> COMMIT;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql>
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- 3. NIVEAUX D'ISOLATION DES TRANSACTIONS
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- Configurer le niveau d'isolation pour éviter les anomalies de lecture
+mysql> -- Niveaux : READ UNCOMMITTED | READ COMMITTED | REPEATABLE READ | SERIALIZABLE
+mysql>
+mysql> BEGIN;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql> SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+ERROR 1568 (25001): Transaction characteristics can't be changed while a transaction is in progress
+mysql>
+mysql> SELECT solde FROM comptes WHERE id = 1;
+ERROR 1046 (3D000): No database selected
+mysql>
+mysql> COMMIT;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql>
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- 4. VERROUILLAGE EXPLICITE (SHARED LOCK & EXCLUSIVE LOCK)
+mysql> -- ----------------------------------------------------------------------------
+mysql> BEGIN;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql> -- Verrou partagé (Shared Lock - S) : permet la lecture, bloque l'écriture
+mysql> SELECT * FROM comptes WHERE id = 1 FOR SHARE;
+ERROR 1046 (3D000): No database selected
+mysql>
+mysql> -- Verrou exclusif (Exclusive Lock - X) : bloque lecture et écriture pour les autres
+mysql> SELECT * FROM comptes WHERE id = 1 FOR UPDATE;
+ERROR 1046 (3D000): No database selected
+mysql>
+mysql> -- Modification sécurisée de la ligne verrouillée
+mysql> UPDATE comptes SET solde = solde - 50 WHERE id = 1;
+ERROR 1046 (3D000): No database selected
+mysql>
+mysql> -- Libération automatique des verrous
+mysql> COMMIT;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql>
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- 5. PRÉVENTION DES DEADLOCKS (ORDRE D'ACCÈS COHÉRENT)
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- Bonne pratique : toujours verrouiller/modifier les lignes par ID croissant
+mysql> BEGIN;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql> UPDATE comptes SET solde = solde - 10 WHERE id = 1;
+ERROR 1046 (3D000): No database selected
+mysql> UPDATE comptes SET solde = solde + 10 WHERE id = 2;
+ERROR 1046 (3D000): No database selected
+mysql>
+mysql> COMMIT;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql>
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- 6. BONNE PRATIQUE : SAVEPOINTS (ÉVITER LES TRANSACTIONS IMBRIQUÉES)
+mysql> -- ----------------------------------------------------------------------------
+mysql> BEGIN;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql> INSERT INTO commandes (id_client, montant) VALUES (1, 500);
+ERROR 1046 (3D000): No database selected
+mysql> SAVEPOINT sp1;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql> -- Opération risquée (peut être annulée sans perdre toute la transaction)
+mysql> UPDATE stock SET quantite = quantite - 1 WHERE id_produit = 10;
+ERROR 1046 (3D000): No database selected
+mysql>
+mysql> -- Si une erreur survient sur le stock :
+mysql> -- ROLLBACK TO sp1;
+mysql>
+mysql> COMMIT;
+Query OK, 0 rows affected (0.00 sec)
+
+mysql>
+mysql>
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- 7. SÉCURITÉ : UTILISATEURS, RÔLES ET PRIVILÈGES (MOINDRE PRIVILÈGE)
+mysql> -- ----------------------------------------------------------------------------
+mysql> -- Création des utilisateurs
+mysql> CREATE USER app_user WITH PASSWORD 'mot_de_passe_fort';
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'PASSWORD 'mot_de_passe_fort'' at line 1
+mysql> CREATE USER report_user WITH PASSWORD 'mot_de_passe_fort2';
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'PASSWORD 'mot_de_passe_fort2'' at line 1
+mysql>
+mysql> -- Création des rôles
+mysql> CREATE ROLE role_lecteur;
+Query OK, 0 rows affected (0.04 sec)
+
+mysql> CREATE ROLE role_ecrivain;
+Query OK, 0 rows affected (0.03 sec)
+
+mysql>
+mysql> -- Attribution des droits aux rôles / utilisateurs
+mysql> GRANT USAGE ON SCHEMA public TO app_user;
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'SCHEMA public TO app_user' at line 1
+mysql> GRANT CREATE ON SCHEMA app_schema TO app_user;
+ERROR 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'SCHEMA app_schema TO app_user' at line 1
+mysql>
+mysql> GRANT SELECT ON clients TO app_user;
+ERROR 1046 (3D000): No database selected
+mysql> GRANT SELECT, INSERT, UPDATE ON commandes TO app_user;
+ERROR 1046 (3D000): No database selected
+mysql>
+mysql> -- Attribution des rôles aux utilisateurs
+mysql> GRANT role_lecteur TO report_user;
+ERROR 3523 (HY000): Unknown authorization ID `report_user`@`%`
+mysql> GRANT role_ecrivain TO app_user;
+ERROR 3523 (HY000): Unknown authorization ID `app_user`@`%`
+mysql>
+mysql> -- Retirer un privilège spécifique
+mysql> REVOKE INSERT ON commandes FROM app_user;
+ERROR 1046 (3D000): No database selected
+mysql>
